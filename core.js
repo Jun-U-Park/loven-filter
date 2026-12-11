@@ -1,6 +1,6 @@
 import './rating.js';
 import './settings.js';
-export const defaults = {enabled:true, posts:true, comments:true, green:'show', yellow:'show', red:'show', black:'show', months:3, minPower:4000, minItem:1730};
+export const defaults = {enabled:true, posts:true, comments:true,postTrace:false,commentTrace:true, green:'show', yellow:'show', red:'show', black:'show', months:3, minPower:4000, minItem:1730};
 export function identity(html, nick) {
   const decode = s => s.replace(/&quot;/g,'"').replace(/&#039;|&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
   const modern = html.match(/\bdata-common-data="([^"]+)"/);

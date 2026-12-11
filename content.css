@@ -52,3 +52,17 @@
  #ivpf-panel button.ivpf-settings{min-height:28px;width:28px;height:28px}
  #ivpf-panel{height:196px}
 }
+
+/* Keep original comment nodes for exact restoration and profile verification. */
+.ivpf-comment-placeholder{display:none!important}
+.ivpf-active .ivpf-comment-masked > :not(.ivpf-comment-placeholder):not(ul):not(ol){display:none!important}
+.ivpf-active .ivpf-comment-masked > .ivpf-comment-placeholder{display:block!important}
+.ivpf-comment-placeholder .title{display:block;line-height:1.6}
+.ivpf-comment-placeholder .ivpf-placeholder-name{font-weight:700}
+.ivpf-comment-placeholder .comment{margin-top:7px;overflow-wrap:anywhere}
+.ivpf-comment-placeholder .ivpf-placeholder-dot{flex-shrink:0}
+.ivpf-comment-placeholder .comment .content{color:#999!important}
+
+/* Preserve original list titles and categories for restoration. */
+.ivpf-active .ivpf-post-original{display:none!important}
+.ivpf-post-placeholder{color:#999!important}

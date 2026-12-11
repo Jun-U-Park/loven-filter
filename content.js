@@ -1,5 +1,5 @@
 (() => {
-  const defaults={enabled:true,posts:true,comments:true,green:'show',yellow:'show',red:'show',black:'show',months:3,minPower:4000,minItem:1730};
+  const defaults={enabled:true,posts:true,comments:true,postTrace:false,commentTrace:true,green:'show',yellow:'show',red:'show',black:'show',months:3,minPower:4000,minItem:1730};
   let settings=defaults, scheduled=false;
   let submitted=0;
   let queueBlockedUntil=0,queueRetryTimer;
@@ -9,6 +9,8 @@
   let demands=new Map();
   const records=new Map(), users=new Map();
   const badges=new Map();
+  const commentPlaceholders=new Map();
+  const postPlaceholders=new Map();
   let cacheGeneration=0;
   let panel,summary;
   let stopped=false,observer,scanTimer,expiryTimer,storageListener;
@@ -22,6 +24,8 @@
     window.removeEventListener('pagehide',pageHidden);window.removeEventListener('pageshow',pageShown);
     try{pagePort?.disconnect();}catch{}
     for(const [el] of records)el.classList.remove('ivpf-hidden');
+    for(const el of commentPlaceholders.keys())clearCommentPlaceholder(el);
+      for(const el of postPlaceholders.keys())clearPostPlaceholder(el);
     for(const {dot} of badges.values())dot.remove();
     document.querySelectorAll('.ivpf-recommend-counts').forEach(el=>el.remove());
     panel?.remove();document.body?.classList.remove('ivpf-active');
@@ -42,7 +46,7 @@
     if(!contextValid()){deactivate();return;}
     scheduled=false;
     for(const [el,r] of records) if(!el.isConnected||(r.kind==='comments'&&el.matches('li.preDelCmt'))) {
-      el.classList.remove('ivpf-hidden');records.delete(el);
+      el.classList.remove('ivpf-hidden');clearCommentPlaceholder(el);clearPostPlaceholder(el);records.delete(el);
     }
     for(const [name,r] of badges)if(r.kind==='comments'&&name.closest('li.preDelCmt')){
       r.dot.remove();badges.delete(name);
@@ -146,6 +150,55 @@
     }).catch(e=>{if(!contextValid()||/Extension context invalidated/i.test(e?.message||'')){deactivate();return;}if(generation!==cacheGeneration||serial!==sessionSerial)return;users.set(nick,{state:'error',expires:Date.now()+30000});render();})
       .finally(()=>{if(serial===sessionSerial)submitted--;schedule();});
   }
+  function clearCommentPlaceholder(row){
+    if(row.classList.contains('ivpf-comment-masked'))row.classList.remove('ivpf-comment-masked');
+    const placeholder=commentPlaceholders.get(row)||row.querySelector(':scope > .ivpf-comment-placeholder');
+    if(placeholder)placeholder.remove();commentPlaceholders.delete(row);
+  }
+  function showCommentPlaceholder(row,state){
+    let placeholder=commentPlaceholders.get(row);
+    if(!placeholder?.isConnected){
+      placeholder=row.querySelector(':scope > .ivpf-comment-placeholder');
+      if(!placeholder){
+        placeholder=document.createElement('div');placeholder.className='cmtOne ivpf-comment-placeholder';
+        const title=document.createElement('strong'),dot=document.createElement('span'),name=document.createElement('span');
+        title.className='title';dot.className='ivpf-dot ivpf-placeholder-dot';dot.setAttribute('role','img');
+        name.className='ivpf-placeholder-name';name.textContent='가려진 코멘트';title.append(dot,name);
+        const body=document.createElement('div'),message=document.createElement('span');
+        body.className='comment';message.className='content cmtContentOne';message.textContent='로벤 인장 필터로 가려진 코멘트입니다.';
+        body.append(message);placeholder.append(title,body);row.append(placeholder);
+      }
+      commentPlaceholders.set(row,placeholder);
+    }
+    const dot=placeholder.querySelector('.ivpf-placeholder-dot');
+    const original=row.querySelector('.nickname .ivpf-dot,.-c-nickname .ivpf-dot');
+    dot.dataset.state=state;dot.title=original?.title||'판정 정보 확인 불가';dot.setAttribute('aria-label',dot.title);
+    row.classList.add('ivpf-comment-masked');
+  }
+  function clearPostPlaceholder(row){
+    const entry=postPlaceholders.get(row);
+    if(!entry)return;
+    entry.original.classList.remove('ivpf-post-original');
+    entry.placeholder.remove();postPlaceholders.delete(row);
+  }
+  function showPostPlaceholder(row){
+    const original=row.querySelector('a.subject-link,a.contentLink');
+    if(!original)return false;
+    let entry=postPlaceholders.get(row);
+    if(entry&&entry.original===original&&entry.placeholder.isConnected)return true;
+    clearPostPlaceholder(row);
+    const placeholder=document.createElement('a');
+    placeholder.className='ivpf-post-placeholder';
+    // Copy only the category label, never the title or HTML from the page.
+    const category=original.querySelector('.category,.cate,.subject-category');
+    const prefix=category?.textContent.trim()||original.textContent.trim().match(/^\[[^\]\r\n]+\]/)?.[0]||'';
+    placeholder.textContent=(prefix?prefix+' ':'')+'가려진 게시글';
+    if(original.hasAttribute('href'))placeholder.setAttribute('href',original.getAttribute('href'));
+    if(original.hasAttribute('target'))placeholder.setAttribute('target',original.getAttribute('target'));
+    placeholder.setAttribute('rel','noopener');
+    original.after(placeholder);original.classList.add('ivpf-post-original');
+    postPlaceholders.set(row,{original,placeholder});return true;
+  }
   function render() {
     if(stopped)return;
     document.body?.classList.toggle('ivpf-active',settings.enabled);
@@ -157,6 +210,8 @@
     document.querySelectorAll('.ivpf-recommend-counts').forEach(el=>el.hidden=!settings.enabled);
     if(!settings.enabled) {
       for(const [el] of records) el.classList.remove('ivpf-hidden');
+      for(const el of commentPlaceholders.keys())clearCommentPlaceholder(el);
+      for(const el of postPlaceholders.keys())clearPostPlaceholder(el);
       return;
     }
     const stateOf=r=>{
@@ -228,9 +283,22 @@
       if(!recommendationCounts.has(el.closest('table'))) el.remove();
     });
     for(const [el,r] of records) {
+      // Detail author stays in the verification queue, but list modes must
+      // never conceal the article title or body being read.
+      if(r.kind==='posts'&&el.matches('.articleSubject,#articleSubject,.articleContent')){
+        el.classList.remove('ivpf-hidden');clearPostPlaceholder(el);continue;
+      }
       const state=stateOf(r);
-      const hide=settings[r.kind] && settings[r.kind+'_'+colorOf(state)]==='hide';
-      el.classList.toggle('ivpf-hidden',!!hide);
+      const mode=settings['mode_'+r.kind+'_'+colorOf(state)];
+      const hide=mode!=='show';
+      if(r.kind==='comments'){
+        if(mode==='trace')showCommentPlaceholder(el,state);else clearCommentPlaceholder(el);
+        el.classList.toggle('ivpf-hidden',mode==='hide');
+      }else {
+        const trace=mode==='trace'&&showPostPlaceholder(el);
+        if(!trace)clearPostPlaceholder(el);
+        el.classList.toggle('ivpf-hidden',!!hide&&!trace);
+      }
     }
     if(summary) for(const color of Object.keys(counts)) summary.querySelector('[data-count="'+color+'"]').textContent=counts[color].toLocaleString('ko-KR');
   }
@@ -324,8 +392,8 @@
     observer=new MutationObserver(mutations=>{
       if(mutations.some(m=>!panel.contains(m.target)&&
         (m.type!=='attributes'||m.attributeName!=='class'||
-          (m.oldValue||'').replace(/\bivpf-(?:active|hidden)\b/g,'').trim()!==
-          (m.target.getAttribute('class')||'').replace(/\bivpf-(?:active|hidden)\b/g,'').trim()))) schedule();
+          (m.oldValue||'').replace(/\bivpf-(?:active|hidden|comment-masked)\b/g,'').trim()!==
+          (m.target.getAttribute('class')||'').replace(/\bivpf-(?:active|hidden|comment-masked)\b/g,'').trim()))) schedule();
     });observer.observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeOldValue:true,attributeFilter:['onclick','src','style','hidden','class']});
     storageListener=(changes,area)=>{
       if(!contextValid()){deactivate();return;}
